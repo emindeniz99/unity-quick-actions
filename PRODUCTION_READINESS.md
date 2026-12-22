@@ -98,7 +98,7 @@ says "6.3" for work dated later than 2026-07-17, the Editor was `6000.3.21f1`.
 
 - **Headless gate (closable without a Unity Editor): GREEN.** `tools~/verify.sh` → **VERIFY: PASS** —
   11 C# configs compile with **0 warnings**, **173 unit tests pass** (`dotnet test`),
-  the Android plugin compiles and its Java smoke test passes **125 checks, 0
+  the Android plugin compiles and its Java smoke test passes **150 checks, 0
   failed**, and every asset has a stable `.meta`. Every managed feature has a
   dedicated, intent-encoding test. Reviewed feature by feature across repeated
   adversarial rounds; every confirmed finding was fixed or explicitly
