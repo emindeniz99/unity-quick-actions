@@ -31,12 +31,9 @@
 #                before its first frame                                    (75)
 #   QA_LEG       the CI leg's name, for the summary heading
 #
-# Every pass also turns on the package's native diagnostics — "[QuickActions]
-# diag" lines for the entry hooks and the scene plumbing around them — through a
-# flag file in the app's data container. It is read once per process by
-# QADiagEnabled in Plugins/iOS/QuickActions.mm, first from +load, so the flag
-# must exist before the app is launched. Each pass saves the app's unified log
-# to unified-log.txt and prints its newest [QuickActions] lines to the step log.
+# Each pass saves the app's unified log to unified-log.txt and prints its
+# newest [QuickActions] lines to the step log — among them the always-on line
+# that says which route installed the scene hooks.
 #
 # Exit 0 on PASS and on SKIPPED — the automation's own misses never fail a run —
 # non-zero on FAIL and when the test wrote no verdict at all.
@@ -57,16 +54,6 @@ LEG="${QA_LEG:-}"
 
 mkdir -p "$OUT"
 START="$SECONDS"
-# Flag file read once per process by QADiagEnabled in Plugins/iOS/QuickActions.mm
-# (first from +load), so the flag must exist before the app is launched. Best
-# effort: no flag, no diag lines.
-APP_DATA="$(xcrun simctl get_app_container "$UDID" "$APP_ID" data 2>/dev/null || true)"
-if [ -n "$APP_DATA" ] && mkdir -p "$APP_DATA/Library" \
-  && : > "$APP_DATA/Library/com.emindeniz99.quickactions.diag"; then
-  echo "native diagnostics on: $APP_DATA/Library/com.emindeniz99.quickactions.diag"
-else
-  echo "::warning::could not write the diagnostics flag into the app's data container"
-fi
 if [ -n "${QA_WARM:-}" ]; then
   echo "tapping '$ROW_TITLE' ($ACTION_ID) on the RUNNING app — marker: $MARKER"
 else

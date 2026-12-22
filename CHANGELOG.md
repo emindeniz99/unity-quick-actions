@@ -65,15 +65,6 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Unity 6.0–6.3 expose no public factory; that is testbed code, not package
   code. The `Enable` menu's doc now says it writes the shared Player Settings.
 
-- **iOS diagnostics for the SpringBoard taps.** When the app's home holds a
-  flag file that only the CI harness creates, each of the four native entry
-  hooks logs the hook name, the item type, whether the package's marker
-  matched, and the userInfo keys. The harness captures those lines for every
-  pass. Without the flag the cost is one file-existence check per hook call.
-  The goal is the weekly iOS 27 canary, where a runtime-added row reaches the
-  foreground but never `Performed`; its next run should tell the hypotheses
-  apart.
-
 - **CI runs the Android 7.1 floor, as a canary.** The package's documented
   Android floor is 7.1 (API 25), but every emulator leg ran API 30 or 35, so
   the code's one API branch (no pinning and no adaptive bitmaps below 8.0, the
