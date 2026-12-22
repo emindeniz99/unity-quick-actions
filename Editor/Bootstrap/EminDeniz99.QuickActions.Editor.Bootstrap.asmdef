@@ -1,7 +1,9 @@
 {
     "name": "EminDeniz99.QuickActions.Editor.Bootstrap",
     "rootNamespace": "EminDeniz99.QuickActions.Editor.Bootstrap",
-    "references": [],
+    "references": [
+        "EminDeniz99.QuickActions.Editor.Core"
+    ],
     "includePlatforms": [
         "Editor"
     ],
