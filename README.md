@@ -1244,9 +1244,9 @@ device validation of the newest native paths (the UIScene hooks and the Android
 localized static output). The iOS UIScene path is **Simulator-measured, not
 device-tested**: CI's `ios-simulator-coex` leg launches Testbed6 (6000.3.21f1,
 scene manifest) under a mock native host and asserts by name that the scene
-hooks land on `UnityScene` — via the configuration wrapper, and via the
-`UISceneWillConnectNotification` fallback when the host shadows the selector —
-and that a cold launch item and a warm tap are each queued exactly once. Every
+hooks land on `UnityScene` — via the configuration wrapper, via the restored
+scene session on a relaunch, and via the `UISceneWillConnectNotification`
+fallback when the host shadows the selector on a fresh install — and that a cold launch item and a warm tap are each queued exactly once. Every
 one of those is a synthetic send. The `ios-springboard` leg adds the tap UIKit
 itself delivers: an XCUITest bundle long-presses the icon on the Simulator's
 home screen and taps the `daily_reward` row, and on 2026-09-15 (run 77) that

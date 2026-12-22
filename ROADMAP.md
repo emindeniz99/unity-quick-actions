@@ -72,9 +72,12 @@ ships it.
   6000.3.21f1 / iOS 26.5, and the menu SpringBoard opened held all four rows at
   once, three from `Info.plist` and one from `QuickActions.Add`. The
   `unity6-xcode27` canary tapped the same row on iOS 27.0 and the id never
-  arrived; the app reached the foreground 0 s after the tap there (5 s on the
-  green legs), so it did not cold-start and what failed is not established —
-  iOS 27 is a preview toolchain no Unity line supports yet. Still the
+  arrived. Cause, from the 2026-10-03 diagnostics: UIKit restored the scene
+  session and never asked for a configuration, so the hooks came from the
+  notification fallback after `UnityScene` had consumed the item. Fixed by
+  installing them from `application.openSessions` in `didFinishLaunching`;
+  run 152 (2026-12-22) passed all three canary taps on Xcode 27.1 / iOS 27.2,
+  `runtime_add` via the new `session` route. One run, on 27.2. Still the
   Simulator, still no iPhone.
 - **Parity with Flutter's `quick_actions` — compared 2026-09-15, two real
   gaps.** Four of the five top open feature requests on Flutter's tracker
@@ -263,13 +266,15 @@ The stub harness compiles the C#/Java but can't confirm Unity-only wiring:
   through the scene selector exactly once; a host subclass that discards our
   `NO` does not double-deliver; and the SUBCLASS-SHADOWED shape (the host
   overrides the configuration selector without calling super) is recovered by
-  the `UISceneWillConnectNotification` fallback, warm taps included. All of it
-  through synthetic sends. Still open: a cold tap arriving through
+  the `UISceneWillConnectNotification` fallback, warm taps included; and a
+  shadowed RELAUNCH, where UIKit restores the scene session, gets its hooks from
+  `application.openSessions` in `didFinishLaunching` (`via session`, run 152).
+  All of it through synthetic sends. Still open: a cold tap arriving through
   `connectionOptions` (only UIKit fills that — a real SpringBoard tap, which
   needs an XCUITest target); whether the FIRST cold tap survives the shadowed
-  shape (the notification may be posted after the delegate's own `willConnect`,
-  in which case that one tap is lost by design — a `[super ...]` call on the
-  host side closes it); multi-scene-delegate-class hosts (coverage only for the
+  shape on a NEW session (the notification may be posted after the delegate's
+  own `willConnect`, in which case that one tap is lost by design — a
+  `[super ...]` call on the host side closes it); multi-scene-delegate-class hosts (coverage only for the
   first class learned, documented in-code); and any physical device. Also
   measured, as a shape to avoid: an app delegate that implements
   `application:configurationForConnectingSceneSession:options:` opts the app

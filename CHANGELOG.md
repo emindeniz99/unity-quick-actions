@@ -172,8 +172,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   scene connects, and the always-on install line names that route `via
   session`. CI's coexistence leg checks all three routes: `via configuration`,
   then `via session` with the host's configuration selector shadowed, then
-  `via notification` on a new session after a reinstall. No SpringBoard run on
-  iOS 27 has confirmed the fix yet.
+  `via notification` on a new session after a reinstall. One SpringBoard run
+  on the fix branch (run 152, Xcode 27.1 / iOS 27.2 simulator) delivered the
+  `runtime_add` tap through the `session` route; the failure was seen on iOS
+  27.0, and no device has run it.
 
 - **An unreadable manifest or cap no longer fails the whole Android write.**
   When `getManifestShortcuts()` or `getMaxShortcutCountPerActivity()` threw,

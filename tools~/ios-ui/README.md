@@ -178,9 +178,11 @@ own menu held both kinds at once —
 ```
 
 — three from `Info.plist`, one from `QuickActions.Add`. The `unity6-xcode27`
-canary opened the same menu with the same four rows and its tap never
-delivered; the app was in the foreground 0 s after that tap (5 s on the green
-legs), so it did not cold-start there and the cause is not established. No seed file means the harness
+canary opened the same menu with the same four rows and, on iOS 27.0, its tap
+never delivered: UIKit had restored the scene session, so the package's hooks
+came too late. Since the fix (hooks installed from `application.openSessions`
+in `didFinishLaunching`), run 152 (2026-12-22) passed all three canary taps on
+Xcode 27.1 / iOS 27.2, `runtime_add` via the `session` route. No seed file means the harness
 missed, not that the package failed, so that case is a `SKIPPED` with a
 warning — but a menu that opens **without** the row after a confirmed seed is a
 `FAIL`, like any other missing quick action.
