@@ -3059,11 +3059,16 @@ jobs:
   # anywhere fails the leg, a missing `QA-COEX: DONE` fails it (a probe that never
   # ran must not pass by silence), and the package's own always-on install line has
   # to say exactly what this lifecycle should produce. On a scene-manifest testbed
-  # the app is launched a second time with SIMCTL_CHILD_QA_COEX_SHADOW_SCENE_CONFIG=1,
+  # the app is launched twice more with SIMCTL_CHILD_QA_COEX_SHADOW_SCENE_CONFIG=1,
   # where the host subclass shadows application:configurationForConnectingSceneSession:
-  # without calling super — the only route left is the UISceneWillConnectNotification
-  # fallback, so the install line must flip from "via configuration" to
-  # "via notification". One build, two behaviours, no second export.
+  # without calling super. The first of those is expected to reuse the scene
+  # session the default launch left behind, so the package installs from it in
+  # didFinishLaunching ("via session"; the host prints the session count, and with
+  # none the route is "via notification" plus a warning); the second follows a
+  # reinstall, which drops that session, so
+  # the only route left is the UISceneWillConnectNotification fallback
+  # ("via notification"). The fresh install's default launch says
+  # "via configuration". One build, three behaviours, no second export.
   ios-simulator-coex:
     name: ios simulator coex (${{ matrix.target.name }})
     needs: ios-export-coex
@@ -3272,8 +3277,34 @@ jobs:
             assert_log "$RUNNER_TEMP/coex/launch-default.log" "default launch" \
               "${required[@]}" \
               "[QuickActions] iOS scene hooks installed on UnityScene via configuration"
-            run_launch "1" "$RUNNER_TEMP/coex/launch-shadowed.log"
-            assert_log "$RUNNER_TEMP/coex/launch-shadowed.log" "shadowed-configuration launch" \
+            # Same install, so UIKit is expected to restore the session the default
+            # launch saved and need not ask for a configuration; the hooks must then
+            # come from that session. Whether it did is a UIKit decision — iOS 26.5
+            # has relaunched the same install both with and without one — so the host
+            # reports the count, and the route is judged against what the launch had.
+            run_launch "1" "$RUNNER_TEMP/coex/launch-shadowed-restored.log"
+            # awk, not a pipe into head: under pipefail an early reader exit could
+            # SIGPIPE the writer. "+0" also drops the pty's trailing carriage return.
+            sessions="$(awk -F'QA-COEX: NOTE open scene sessions at launch: ' \
+              'NF > 1 { split($2, n, " "); print n[1] + 0; exit }' \
+              "$RUNNER_TEMP/coex/launch-shadowed-restored.log")"
+            if [ "${sessions:-0}" -gt 0 ]; then
+              route="session"
+            else
+              route="notification"
+              echo "::warning::the shadowed relaunch restored no scene session (count '${sessions:-missing}'), so the 'via session' route went untested this run"
+            fi
+            assert_log "$RUNNER_TEMP/coex/launch-shadowed-restored.log" \
+              "shadowed-configuration launch on the same install" \
+              "${required[@]}" \
+              "[QuickActions] iOS scene hooks installed on UnityScene via $route"
+            # A reinstall drops the saved session, so this launch connects a new one
+            # with the package's configuration wrapper shadowed.
+            xcrun simctl uninstall "$UDID" com.quickactions.testbed
+            xcrun simctl install "$UDID" "$APP"
+            run_launch "1" "$RUNNER_TEMP/coex/launch-shadowed-new.log"
+            assert_log "$RUNNER_TEMP/coex/launch-shadowed-new.log" \
+              "shadowed-configuration launch, new session" \
               "${required[@]}" \
               "[QuickActions] iOS scene hooks installed on UnityScene via notification"
           else

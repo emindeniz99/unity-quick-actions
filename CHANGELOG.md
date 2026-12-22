@@ -158,6 +158,23 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **On the iOS scene lifecycle, scene hooks are installed from a restored
+  session before it connects.** UIKit can restore the scene session an earlier
+  launch saved and reconnect it without asking the app delegate for a
+  configuration. The package learned Unity's scene delegate from that request,
+  so on such a launch the `UISceneWillConnectNotification` fallback installed
+  the scene hooks after `UnityScene` had already received the connection
+  options, and the shortcut in them was lost. CI's iOS 27 SpringBoard canary
+  hit this: every relaunch had one open session and no configuration request,
+  and the runtime-added row never reached `Performed` (2026-10-03, traced with
+  temporary diagnostics, now removed). The `didFinishLaunchingWithOptions`
+  hook now installs the scene hooks from the restored sessions, before any
+  scene connects, and the always-on install line names that route `via
+  session`. CI's coexistence leg checks all three routes: `via configuration`,
+  then `via session` with the host's configuration selector shadowed, then
+  `via notification` on a new session after a reinstall. No SpringBoard run on
+  iOS 27 has confirmed the fix yet.
+
 - **An unreadable manifest or cap no longer fails the whole Android write.**
   When `getManifestShortcuts()` or `getMaxShortcutCountPerActivity()` threw,
   `setShortcuts` gave up and wrote nothing. Now an unreadable manifest counts as

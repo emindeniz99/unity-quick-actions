@@ -59,7 +59,9 @@ static UISceneConfiguration *QACoexConfigurationForConnectingSceneSession(
             &sup, _cmd, application, connectingSceneSession, options);
     }
     QACoexNote(@"host subclass shadows configurationForConnectingSceneSession (no super)");
-    return connectingSceneSession.configuration;
+    // Built from the manifest, as Apple's template does, rather than read back from the
+    // session: CI also shadows a launch on a brand-new session, after a reinstall.
+    return [[UISceneConfiguration alloc] initWithName:nil sessionRole:connectingSceneSession.role];
 }
 
 @implementation QACoexAppController
@@ -70,6 +72,14 @@ static UISceneConfiguration *QACoexConfigurationForConnectingSceneSession(
     NSMutableDictionary *injected = launchOptions != nil ? [launchOptions mutableCopy]
                                                          : [NSMutableDictionary dictionary];
     injected[UIApplicationLaunchOptionsShortcutItemKey] = item;
+
+    // Which scene-hook route the package can take this launch depends on whether UIKit
+    // restored a session from an earlier one; CI asserts the route per launch, and this
+    // line says what the launch actually had.
+    if (@available(iOS 13.0, *)) {
+        QACoexNote([NSString stringWithFormat:@"open scene sessions at launch: %lu",
+                                              (unsigned long)application.openSessions.count]);
+    }
 
     gQACoexSubclassSuperCalls++;
     BOOL result = [super application:application didFinishLaunchingWithOptions:injected];
@@ -138,9 +148,11 @@ static UISceneConfiguration *QACoexConfigurationForConnectingSceneSession(
 // SIMCTL_CHILD_QA_COEX_SHADOW_SCENE_CONFIG so CI needs no second export:
 //   unset/0 — call [super ...], which routes into the package's wrapper and installs
 //             the scene hooks BEFORE willConnect ("via configuration");
-//   1       — return the session's own configuration without calling super, so the
-//             package's wrapper never runs and only the UISceneWillConnectNotification
-//             fallback can install ("via notification").
+//   1       — build the configuration without calling super, so the package's wrapper
+//             never runs. With a session restored from an earlier launch the package
+//             still installs from didFinishLaunching ("via session"); on a brand-new
+//             session only the UISceneWillConnectNotification fallback can
+//             ("via notification").
 + (void)load {
     // See QACoexConfigurationForConnectingSceneSession above: the selector exists on
     // this class only when the app declares a scene manifest.

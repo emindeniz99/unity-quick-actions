@@ -11,18 +11,25 @@
 // A host app that adopts the UIScene lifecycle gets both taps routed to its SCENE
 // delegate instead (cold in scene:willConnectToSession:options:, warm in
 // windowScene:performActionForShortcutItem:completionHandler:), so we learn that
-// delegate class at runtime — from the UISceneConfiguration for the CONNECTING
-// SESSION, which is the manifest entry UIKit resolves or whatever configuration a host
-// implementation of the selector returns — and install the same two hooks there. Only
-// an app that declares a scene manifest can adopt that lifecycle, and we add the
-// configuration hook only in one — a default Unity project keeps the exact app-delegate
-// launch path it had without this package.
-// A host UnityAppController SUBCLASS that owns the configuration selector shadows that
-// hook, so a UISceneWillConnectNotification observer installs the same hooks from the
-// connecting scene's own configuration as a fallback — covering warm taps and every
-// later connection, but NOT necessarily the first cold tap of such an install, and only
-// for a scene we can tell is Unity's (see QAInstallSceneHooksFromScene for why, for the
-// scenes it deliberately ignores, and for the one-line host-side fix).
+// delegate class at runtime and install the same two hooks there. Three routes learn
+// it, first one wins, all held to one ownership rule (QAInstallSceneHooksScoped):
+//   * "session"       — the scene sessions UIKit restored from an earlier launch, read
+//                       in didFinishLaunchingWithOptions before any scene connects. UIKit
+//                       can reconnect such a session without asking for a configuration
+//                       again (see QAInstallSceneHooksFromOpenSessions).
+//   * "configuration" — the UISceneConfiguration for a NEW connecting session: the
+//                       manifest entry UIKit resolves, or whatever configuration a host
+//                       implementation of the selector returns.
+//   * "notification"  — a UISceneWillConnectNotification fallback for a host
+//                       UnityAppController SUBCLASS that owns the configuration selector
+//                       and shadows that hook. It covers warm taps and every later
+//                       connection, but runs too late for the cold tap of a launch that
+//                       neither route above saw, and binds only to a scene we can tell is
+//                       Unity's (see QAInstallSceneHooksFromScene for why, for the scenes
+//                       it deliberately ignores, and for the one-line host-side fix).
+// Only an app that declares a scene manifest can adopt that lifecycle, and every scene
+// route is gated on one — a default Unity project keeps the exact app-delegate launch
+// path it had without this package.
 // Both paths enqueue; C# drains the queue on first frame and on focus gain.
 // performActionForShortcutItem runs before applicationDidBecomeActive, so the
 // focus poll reliably catches a warm tap. No UnitySendMessage needed. A cold tap
@@ -266,11 +273,24 @@ static IMP QAInstallHook(Class cls, SEL sel, IMP hook, const char *typesIfAdded)
 
 static BOOL (*gQAOrigDidFinishLaunching)(id, SEL, UIApplication *, NSDictionary *) = NULL;
 
+// Whether this app declares UIApplicationSceneManifest — the sole way to adopt the
+// UIScene lifecycle, and the gate for everything scene-related in this file. Written
+// once in +load, before any hook that reads it can run.
+static BOOL gQAHasSceneManifest = NO;
+
+API_AVAILABLE(ios(13.0))
+static void QAInstallSceneHooksFromOpenSessions(UIApplication *application);
+
 static BOOL QADidFinishLaunching(id self, SEL _cmd, UIApplication *application, NSDictionary *launchOptions) {
     UIApplicationShortcutItem *launchItem = launchOptions[UIApplicationLaunchOptionsShortcutItemKey];
     BOOL launchedFromOurShortcut = QAIsOurShortcut(launchItem);
     if (launchedFromOurShortcut) {
         QAStorePerformedCold(launchItem.type);
+    }
+    // Under the scene lifecycle no scene has connected yet, so a restored session's
+    // delegate class can still be hooked before its willConnect runs.
+    if (gQAHasSceneManifest) {
+        if (@available(iOS 13.0, *)) QAInstallSceneHooksFromOpenSessions(application);
     }
 
     // _cmd is forwarded VERBATIM here and at every other chain site in this file, on
@@ -370,13 +390,14 @@ static void QAPerformActionForShortcutItem(id self, SEL _cmd, UIApplication *app
 static void (*gQAOrigSceneWillConnect)(id, SEL, id, id, id) = NULL;
 static void (*gQAOrigScenePerformAction)(id, SEL, id, id, void (^)(BOOL)) = NULL;
 static id (*gQAOrigSceneConfiguration)(id, SEL, id, id, id) = NULL;
-// YES when the scene hooks were installed from the UISceneWillConnectNotification
-// fallback onto a class we could NOT confirm is Unity's own scene delegate — i.e. no
+// YES when the scene hooks were installed, by any of the three routes, onto a class we
+// could NOT confirm is Unity's own scene delegate — i.e. no
 // UnityScene class exists in this process, so the scene manifest was authored by a host
 // rather than by Unity's trampoline. There we are demonstrably not the app's only
 // quick-action consumer, so the unmarked best-effort adoption below stays off. Written
 // once, on the main thread, before any hook it gates can fire.
 static BOOL gQASceneOwnerUnconfirmed = NO;
+
 // WARM tap under the scene lifecycle — the scene-delegate twin of
 // QAPerformActionForShortcutItem, with the same terminal/chaining rules.
 API_AVAILABLE(ios(13.0))
@@ -457,10 +478,11 @@ static void QASceneWillConnect(id self, SEL _cmd, UIScene *scene, UISceneSession
 // a class that never receives the taps. Only the FIRST class learned is hooked: the
 // captured originals are per-selector, not per-class, so an app with several distinct
 // scene-delegate classes gets scene coverage for that one. Main thread only (UIKit
-// asks for the configuration there, and UISceneWillConnectNotification is posted
-// there), which is what makes the static flag enough.
-// Returns YES only for the call that actually installed, so the notification fallback
-// can record HOW the class was learned. `via` names that path for the log line.
+// calls didFinishLaunchingWithOptions and asks for the configuration there, and
+// UISceneWillConnectNotification is posted there), which is what makes the static flag
+// enough.
+// Returns YES only for the call that actually installed, so QAInstallSceneHooksScoped
+// can record that the owner is unconfirmed. `via` names the route for the log line.
 API_AVAILABLE(ios(13.0))
 static BOOL QAInstallSceneHooks(Class delegateClass, const char *via) {
     static BOOL installed = NO;
@@ -481,7 +503,7 @@ static BOOL QAInstallSceneHooks(Class delegateClass, const char *via) {
         (IMP)QAScenePerformActionForShortcutItem, "v@:@@@?");
 
     // Always on, one line per process launch: which class we bound to, and by which of
-    // the two routes. Under the scene lifecycle this is the difference between a working
+    // the three routes (session, configuration or notification). Under the scene lifecycle this is the difference between a working
     // install and a silently inert one, and an adopter integrating the package into an
     // existing native stack has no other way to see it. See +load for the companion line.
     NSLog(@"[QuickActions] iOS scene hooks installed on %@ via %s",
@@ -586,15 +608,16 @@ static void QAInstallSceneHooksScoped(Class declared, const char *via) {
 // the configuration before connecting it, so object_getClass on that delegate is the
 // same class the configuration named.
 //
-// HONEST LIMIT — this does not recover the very first COLD tap in that shape. UIKit
-// posts UISceneWillConnectNotification around the delegate's own
-// scene:willConnectToSession:options: callback, and if our observer runs after that
-// callback the hook is installed one step too late to have seen the connection
-// options that carried the shortcut. Warm taps (and every later connection, including
-// every cold tap in a subsequent launch of the same install) are covered, because the
-// hooks are in place by then. The reliable fix for the first cold tap is for such a
-// host to call [super application:configurationForConnectingSceneSession:options:],
-// which routes through the wrapper above and installs before willConnect runs.
+// HONEST LIMIT — this does not recover the cold tap of a launch on a NEW session in
+// that shape (the first launch of an install, or any launch with no session to
+// restore; a restored one is bound from didFinishLaunchingWithOptions instead, see
+// QAInstallSceneHooksFromOpenSessions). UIKit posts UISceneWillConnectNotification
+// around the delegate's own scene:willConnectToSession:options: callback, and if our
+// observer runs after that callback the hook is installed one step too late to have
+// seen the connection options that carried the shortcut. Warm taps are covered, because
+// the hooks are in place by then. The reliable fix is for such a host to call
+// [super application:configurationForConnectingSceneSession:options:], which routes
+// through the wrapper above and installs before willConnect runs.
 //
 // SCOPE — the notification fires for EVERY connecting scene, and most of them are none
 // of our business: a Unity-as-a-Library host's own scene, a SwiftUI @main host, a second
@@ -625,6 +648,43 @@ static void QAInstallSceneHooksFromScene(UIScene *scene) {
     // 6000.3.8f1+); the shared rule binds only to it when it exists, and to the first
     // declared class with the owner recorded as unconfirmed when it does not.
     QAInstallSceneHooksScoped(declared, "notification");
+}
+
+// RESTORED SESSIONS — the route neither of the two above can serve in time. A scene
+// session outlives its process: UIKit saves it and hands it back on a later launch, and
+// a session that already carries its configuration can be reconnected WITHOUT asking
+// application:configurationForConnectingSceneSession:options: again. Then the wrapper
+// above never runs, the notification fallback runs only after UnityScene's own
+// scene:willConnectToSession:options: has consumed the connection options, and the cold
+// tap of that launch is lost. CI's SpringBoard tap saw exactly this on the iOS 27.0
+// Simulator (2026-10-03): every relaunch arrived with one open session, no configuration
+// request, and a runtime-added shortcut that never reached C#. Those sessions are
+// already in openSessions when didFinishLaunchingWithOptions runs, before any scene
+// connects, so binding from them installs the hooks ahead of every connection — the
+// shadowed host subclass included, as long as it calls super for didFinishLaunching.
+// Only application-role sessions: an external-display or CarPlay session is never the
+// one a quick action launches. With UnityScene in the process the shared rule binds to
+// it alone (see QAInstallSceneHooksScoped). Without it the rule binds to the first class
+// offered, and openSessions is an unordered set that may also hold sessions this launch
+// never reconnects — so bind only when every application session names the same class,
+// and otherwise leave the choice to the routes that see the scene actually connecting.
+API_AVAILABLE(ios(13.0))
+static void QAInstallSceneHooksFromOpenSessions(UIApplication *application) {
+    BOOL haveUnityScene = NSClassFromString(@"UnityScene") != Nil;
+    Class only = Nil;
+    for (UISceneSession *session in application.openSessions) {
+        if (![session.role isEqualToString:UIWindowSceneSessionRoleApplication]) continue;
+        Class declared = session.configuration.delegateClass;
+        if (declared == Nil) continue;
+        if (haveUnityScene) {
+            QAInstallSceneHooksScoped(declared, "session");
+        } else if (only == Nil) {
+            only = declared;
+        } else if (only != declared) {
+            return; // two delegate classes: no way to tell which one this launch connects
+        }
+    }
+    if (only != Nil) QAInstallSceneHooksScoped(only, "session");
 }
 
 @interface QuickActionsAppControllerHook : NSObject
@@ -671,17 +731,19 @@ static void QAInstallSceneHooksFromScene(UIScene *scene) {
             (IMP)QAPerformActionForShortcutItem, "v@:@@@?");
     if (gQAOrigPerformAction != NULL) performBranch = "wrapped";
 
-    // Install application:configurationForConnectingSceneSession:options: — the only
-    // way to learn the scene-delegate class, since it exists solely in the configuration
-    // the host returns per connection. Wrap an existing implementation; ADD one only in
-    // an app that actually opted into the UIScene lifecycle, which UIApplicationSceneManifest
-    // in Info.plist is the sole way to do. A default Unity project has no manifest, so the
+    // Install application:configurationForConnectingSceneSession:options: — the way to
+    // learn the scene-delegate class for a NEW session, since it exists solely in the
+    // configuration the host returns per connection. Wrap an existing implementation;
+    // ADD one only in an app that actually opted into the UIScene lifecycle, which
+    // UIApplicationSceneManifest in Info.plist is the sole way to do. A default Unity project has no manifest, so the
     // selector stays absent there and UIKit's legacy launch path is exactly what it was
     // without this package — nothing of the scene code above can run.
     // The single gate for EVERYTHING scene-related below: an app can only adopt the
     // UIScene lifecycle by declaring this manifest, so without it nothing here may
     // touch the app — the legacy launch path has to stay byte-identical.
     BOOL hasSceneManifest = [NSBundle mainBundle].infoDictionary[@"UIApplicationSceneManifest"] != nil;
+    // Read by the didFinishLaunching hook for the restored-session route.
+    gQAHasSceneManifest = hasSceneManifest;
     if (@available(iOS 13.0, *)) {
         // NULL types: without a manifest the selector is never ADDED (see above).
         gQAOrigSceneConfiguration = (id (*)(id, SEL, id, id, id))QAInstallHook(
@@ -715,9 +777,10 @@ static void QAInstallSceneHooksFromScene(UIScene *scene) {
         // Late-binding safety net for a host app-controller SUBCLASS that owns the
         // scene-configuration selector, where the hook added above is shadowed and
         // never runs — see QAInstallSceneHooksFromScene for the mechanism and for the
-        // one case it cannot recover (the FIRST cold tap of such an install).
+        // one case it cannot recover (the cold tap of a launch on a NEW session).
         // QAInstallSceneHooks is idempotent, so in the normal shape — where the
-        // configuration wrapper already installed the hooks — this is a no-op.
+        // configuration wrapper or a restored session already installed the hooks —
+        // this is a no-op.
         // Manifest-gated like the configuration hook, and for the same reason: in an
         // app that did NOT adopt the scene lifecycle there is no scene delivery to
         // rescue, and installing scene selectors on the app delegate (which is what a
