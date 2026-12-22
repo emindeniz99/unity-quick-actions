@@ -322,8 +322,13 @@ jobs:
       # Newest 6000.x that unityci/editor actually ships, not newest Unity:
       # a version the GameCI images lag on would fail the docker pull, so the
       # image registry is the honest source. Walks minors downward and takes
-      # the highest patch of the first minor that has any -base- image; dies
-      # loudly (never silently pins backward) if nothing resolves.
+      # the highest patch of the first minor that has a linux-il2cpp image, the
+      # one the test runner pulls; dies loudly (never silently pins backward) if
+      # nothing resolves. The image generation (the tag's last number) is
+      # resolved with it: GameCI moved from 3 to 4 on 2026-11-17 and editors
+      # from 6000.6.10f1 on have no generation 3 image, while the runner's own
+      # default is 3, so the canary was red from 2026-11-23 without starting an
+      # editor.
       - name: Resolve the newest Unity 6 with a GameCI image
         id: resolve
         run: |
@@ -366,25 +371,26 @@ jobs:
 
           best = None
           for minor in range(20, -1, -1):
-              versions = set()
+              found = set()
               base = ("https://hub.docker.com/v2/repositories/unityci/editor/tags"
                       "?page_size=100&name=ubuntu-6000.%d." % minor)
               for d in pages(base):
                   for t in d.get("results", []):
-                      m = re.match(r"^ubuntu-(6000\.%d\.\d+f\d+)-base-" % minor, t["name"])
+                      m = re.match(r"^ubuntu-(6000\.%d\.\d+f\d+)-linux-il2cpp-(\d+)$" % minor,
+                                   t["name"])
                       if m:
-                          versions.add(m.group(1))
-              if versions:
-                  best = max(versions,
-                             key=lambda v: [int(x) for x in re.findall(r"\d+", v)])
+                          found.add(m.groups())
+              if found:
+                  best = max(found,
+                             key=lambda f: [int(x) for x in re.findall(r"\d+", " ".join(f))])
                   break
           if not best:
-              print("no unityci/editor ubuntu-6000.* -base- tag found on Docker Hub "
+              print("no unityci/editor ubuntu-6000.* linux-il2cpp tag found on Docker Hub "
                     "(API change? outage?) — refusing to guess a version.",
                     file=sys.stderr)
               raise SystemExit(1)
-          print("resolved Unity %s" % best, file=sys.stderr)
-          print("version=%s" % best)
+          print("resolved Unity %s, image generation %s" % best, file=sys.stderr)
+          print("version=%s\nimage=%s" % best)
           PY
       - name: Give Unity's container the shared memory 6000.6+ needs
         uses: ./.github/actions/raise-docker-shm
@@ -415,6 +421,7 @@ jobs:
         with:
           projectPath: Examples~/Testbed6
           unityVersion: ${{ steps.resolve.outputs.version }}
+          containerRegistryImageVersion: ${{ steps.resolve.outputs.image }}
           testMode: EditMode
           checkName: unity tests (unity6-latest, ${{ steps.resolve.outputs.version }})
           githubToken: ${{ secrets.GITHUB_TOKEN }}
@@ -430,6 +437,7 @@ jobs:
         with:
           projectPath: Examples~/Testbed6
           unityVersion: ${{ steps.resolve.outputs.version }}
+          containerRegistryImageVersion: ${{ steps.resolve.outputs.image }}
           testMode: EditMode
           checkName: unity tests (unity6-latest, ${{ steps.resolve.outputs.version }}, retry)
           githubToken: ${{ secrets.GITHUB_TOKEN }}
@@ -2933,16 +2941,20 @@ jobs:
           # NEWEST installed iOS runtime, which is a property of the runner
           # image, not of anything we pin. Print it so every verdict carries the
           # iOS version it was measured on.
+          # Numbered iPhones only. From 2026-10-26 the xcode-27 leg picked the
+          # iPhone Duo, where the test did not find the app icon or its tap did
+          # not register: SKIPPED, so the job was green with nothing asserted
+          # about the runtime row.
           xcodebuild -version
           xcrun simctl list runtimes | sed -n '/iOS/p'
           SEL="$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
+          import json, re, sys
           devices = json.load(sys.stdin)["devices"]
           for runtime in sorted(devices, reverse=True):
               if "iOS" not in runtime:
                   continue
               for device in devices[runtime]:
-                  if device.get("isAvailable") and "iPhone" in device["name"]:
+                  if device.get("isAvailable") and re.match("iPhone [0-9]", device["name"]):
                       print(device["udid"], runtime, device["name"], sep="|")
                       raise SystemExit
           raise SystemExit("no available iPhone simulator")')"
