@@ -2941,16 +2941,20 @@ jobs:
           # NEWEST installed iOS runtime, which is a property of the runner
           # image, not of anything we pin. Print it so every verdict carries the
           # iOS version it was measured on.
+          # Numbered iPhones only. From 2026-10-26 the xcode-27 leg picked the
+          # iPhone Duo, where the test did not find the app icon or its tap did
+          # not register: SKIPPED, so the job was green with nothing asserted
+          # about the runtime row.
           xcodebuild -version
           xcrun simctl list runtimes | sed -n '/iOS/p'
           SEL="$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
+          import json, re, sys
           devices = json.load(sys.stdin)["devices"]
           for runtime in sorted(devices, reverse=True):
               if "iOS" not in runtime:
                   continue
               for device in devices[runtime]:
-                  if device.get("isAvailable") and "iPhone" in device["name"]:
+                  if device.get("isAvailable") and re.match("iPhone [0-9]", device["name"]):
                       print(device["udid"], runtime, device["name"], sep="|")
                       raise SystemExit
           raise SystemExit("no available iPhone simulator")')"
