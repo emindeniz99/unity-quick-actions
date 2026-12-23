@@ -55,9 +55,11 @@ the run to finish — read its result — then push.
   `UnityScene` as the scene delegate and Apple stops calling the app-delegate
   quick-action selector) is exercised on the iOS Simulator by CI's
   `ios-simulator-coex` leg on Testbed6 (6000.3.21f1): scene hooks installed on
-  `UnityScene` via the configuration wrapper and, shadowed, via the notification
-  fallback, the cold launch item and a warm tap each queued once — through
-  synthetic sends. CI's `ios-springboard` job adds the real thing on the
+  `UnityScene` through each of the three routes — the configuration wrapper on a
+  fresh install, the restored session on a shadowed relaunch, the notification
+  fallback on a shadowed fresh install (all three seen in run 152) — and the
+  cold launch item and a warm tap each queued once, through synthetic sends.
+  CI's `ios-springboard` job adds the real thing on the
   Simulator: an XCUITest bundle (`tools~/ios-ui`) long-presses the icon on
   SpringBoard's home screen and taps the `daily_reward` row, and run 77
   (2026-09-15) saw that tap cold-start both exports — 2022.3.62f3 / iOS 18.6
@@ -77,9 +79,16 @@ the run to finish — read its result — then push.
   after the Home press, with SpringBoard's home screen covering the app.
   **Warm delivery is therefore established on the Simulator, and only there.**
   The `unity6-xcode27` canary
-  is the exception: same menu, same row, the id never arrived, and the app was
-  in the foreground 0 s after the tap so it did not cold-start there; the cause
-  is NOT established. Still never on a device. Say exactly that; do not describe
+  used to be the exception: on iOS 27.0 the `runtime_add` id never arrived. The
+  2026-10-03 diagnostics showed why: UIKit restored the scene session on that
+  relaunch and never asked for a configuration, so the hooks came only from the
+  notification fallback, after `UnityScene` had consumed the item. The package
+  now also installs the hooks from `application.openSessions` in
+  `didFinishLaunching` (route `session`). Run 152 (2026-12-22, a
+  `workflow_dispatch` on the fix branch) passed all three taps on that canary —
+  Xcode 27.1, iOS **27.2** simulator, `runtime_add` 11 s after the tap in a
+  process that logged `via session`. That is one run, on 27.2 rather than the
+  27.0 that failed. Still never on a device. Say exactly that; do not describe
   device behaviour as verified. (Android has no simulator equivalent. The
   2021.3 line has never had a Simulator run: Unity ships only an x86_64
   simulator runtime there. x86_64-only 2022.3 and Unity 6 exports did run on

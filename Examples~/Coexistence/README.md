@@ -81,12 +81,13 @@ scene lifecycle; every other name is required on every leg.
   both when the host subclass forwards
   `application:configurationForConnectingSceneSession:options:` to super and when it
   shadows it without calling super (`SIMCTL_CHILD_QA_COEX_SHADOW_SCENE_CONFIG=1`),
-  which forces the `UISceneWillConnectNotification` fallback. The job also requires
-  the package's own install line to say which of the two it was:
+  which takes the configuration route away. The job launches three times and
+  requires the package's own install line to name the route:
   `[QuickActions] iOS scene hooks installed on UnityScene via configuration` on the
-  default launch and
-  `[QuickActions] iOS scene hooks installed on UnityScene via notification` on the
-  shadowed one.
+  default launch of a fresh install; `via session` on the shadowed relaunch when
+  the mock reports a restored scene session (`via notification` plus a warning
+  when UIKit restored none); and `via notification` on a shadowed launch after
+  `simctl uninstall` + `install`, where no session can be restored.
 * **An unmarked item on a cold scene launch** (scene lifecycle only). The owner is
   confirmed, so the package is terminal for the warm selector: the item is queued once
   (`scene-unmarked-cold-queued-once`); a warm redelivery of it before activation

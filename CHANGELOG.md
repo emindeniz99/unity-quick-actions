@@ -65,15 +65,6 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Unity 6.0–6.3 expose no public factory; that is testbed code, not package
   code. The `Enable` menu's doc now says it writes the shared Player Settings.
 
-- **iOS diagnostics for the SpringBoard taps.** When the app's home holds a
-  flag file that only the CI harness creates, each of the four native entry
-  hooks logs the hook name, the item type, whether the package's marker
-  matched, and the userInfo keys. The harness captures those lines for every
-  pass. Without the flag the cost is one file-existence check per hook call.
-  The goal is the weekly iOS 27 canary, where a runtime-added row reaches the
-  foreground but never `Performed`; its next run should tell the hypotheses
-  apart.
-
 - **CI runs the Android 7.1 floor, as a canary.** The package's documented
   Android floor is 7.1 (API 25), but every emulator leg ran API 30 or 35, so
   the code's one API branch (no pinning and no adaptive bitmaps below 8.0, the
@@ -166,6 +157,25 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   import; the C entry points it declared are unchanged.
 
 ### Fixed
+
+- **On the iOS scene lifecycle, scene hooks are installed from a restored
+  session before it connects.** UIKit can restore the scene session an earlier
+  launch saved and reconnect it without asking the app delegate for a
+  configuration. The package learned Unity's scene delegate from that request,
+  so on such a launch the `UISceneWillConnectNotification` fallback installed
+  the scene hooks after `UnityScene` had already received the connection
+  options, and the shortcut in them was lost. CI's iOS 27 SpringBoard canary
+  hit this: every relaunch had one open session and no configuration request,
+  and the runtime-added row never reached `Performed` (2026-10-03, traced with
+  temporary diagnostics, now removed). The `didFinishLaunchingWithOptions`
+  hook now installs the scene hooks from the restored sessions, before any
+  scene connects, and the always-on install line names that route `via
+  session`. CI's coexistence leg checks all three routes: `via configuration`,
+  then `via session` with the host's configuration selector shadowed, then
+  `via notification` on a new session after a reinstall. One SpringBoard run
+  on the fix branch (run 152, Xcode 27.1 / iOS 27.2 simulator) delivered the
+  `runtime_add` tap through the `session` route; the failure was seen on iOS
+  27.0, and no device has run it.
 
 - **An unreadable manifest or cap no longer fails the whole Android write.**
   When `getManifestShortcuts()` or `getMaxShortcutCountPerActivity()` threw,

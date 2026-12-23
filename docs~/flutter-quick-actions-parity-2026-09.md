@@ -146,6 +146,13 @@ remove the hole entirely: read `UIApplicationSceneManifest` →
 class descends from `UnityScene`, install the hooks then — before any scene
 connects. Static plist read, no ordering window, same ownership rule.
 
+*Update 2026-12-22:* a third route did land, but a different one. iOS 27.0
+showed a hole this note missed: on a relaunch UIKit can restore the scene
+session and skip the configuration call entirely, so the hooks came from the
+notification, after `UnityScene` had consumed the item. The package now
+installs the hooks from `application.openSessions` in `didFinishLaunching`
+(`via session`). The `+load` plist read above is still not done.
+
 ### 3.6 The iOS marshalling layer is unasserted — **consider** **[verified]**
 
 The lifecycle paths are well covered by the coex probe; what nothing asserts
